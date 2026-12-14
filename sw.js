@@ -1,4 +1,4 @@
-/* Service Worker — تطبيق اختبارات غوغل بلاي (PWA). كاش أولاً للسرعة، وشبكة احتياطاً. */
+/* Service Worker — الأرجوان لاختبار تطبيقات غوغل (PWA). كاش أولاً للسرعة، وشبكة احتياطاً. */
 const CACHE = "gpt-pwa-v1";
 const CORE = ["./", "./index.html", "./styles.css", "./js/config.js", "./js/countries.js", "./js/app.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png"];
 
