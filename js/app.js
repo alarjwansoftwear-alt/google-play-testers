@@ -50,6 +50,10 @@ const Store = {
   saveMeta: m => LS.write("meta", m)
 };
 
+/* ---------- رابط مجموعة واتساب للمختبرين ---------- */
+const WHATSAPP_GROUP_URL = "https://chat.whatsapp.com/GMc6xRAzrjEFX9XhAJW7k8?s=cl&p=a&iam=2";
+function whatsappGroupUrl() { return (window.GPT_CONFIG || {}).whatsappGroup || WHATSAPP_GROUP_URL; }
+
 /* ---------- أسباب عدم الاختبار ---------- */
 const SKIP_REASONS = ["لم يُضف بريدي", "غير متاح في بلدي", "الرابط لا يعمل", "التطبيق لا يفتح", "أُعلن عن تحديث لكنه لم يُرفع بعد"];
 const FIX_STEPS = {
@@ -101,7 +105,7 @@ const Auth = {
     const user = {
       id: uid(), name: name.trim(), email, country, whatsapp: whatsapp.trim(),
       pinHash: await sha256(pin), role: "member", shareContact: !!shareContact,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString()
     };
     const users = Store.users(); users.push(user); Store.saveUsers(users);
     Store.saveSession({ userId: user.id });
@@ -121,6 +125,9 @@ const Auth = {
       throw new Error("البريد أو الرمز السري غير صحيح.");
     }
     delete fails[email]; LS.write("loginFails", fails);
+    const users = Store.users();
+    const u = users.find(x => x.id === user.id);
+    if (u) { u.lastSeenAt = new Date().toISOString(); Store.saveUsers(users); }
     Store.saveSession({ userId: user.id });
     return user;
   },
@@ -162,6 +169,33 @@ function appCheckCount(appId) {
 }
 function hasCheckedToday(userId, appId) {
   return Store.checks().some(c => c.testerId === userId && c.appId === appId && c.date === todayStr() && c.result === "checked");
+}
+
+/* ---------- الحضور (متصل الآن / آخر ظهور) ---------- */
+const ONLINE_WINDOW_MS = 5 * 60 * 1000;
+function isOnline(u) {
+  if (!u || !u.lastSeenAt) return false;
+  return Date.now() - new Date(u.lastSeenAt).getTime() <= ONLINE_WINDOW_MS;
+}
+function lastSeenText(u) {
+  if (isOnline(u)) return "متصل الآن";
+  if (!u || !u.lastSeenAt) return "لم يظهر بعد";
+  const m = Math.floor((Date.now() - new Date(u.lastSeenAt).getTime()) / 60000);
+  if (m < 1) return "آخر ظهور الآن";
+  if (m < 60) return `آخر ظهور منذ ${m} دقيقة`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `آخر ظهور منذ ${h} ساعة`;
+  return `آخر ظهور منذ ${Math.floor(h / 24)} يوم`;
+}
+function onlineUsers() { return Store.users().filter(isOnline); }
+function touchPresence() {
+  const me = Auth.current();
+  if (!me) return;
+  const now = Date.now();
+  if (me.lastSeenAt && now - new Date(me.lastSeenAt).getTime() < 60 * 1000) return;
+  const users = Store.users();
+  const u = users.find(x => x.id === me.id);
+  if (u) { u.lastSeenAt = new Date(now).toISOString(); Store.saveUsers(users); }
 }
 
 /* ---------- حماية من النسخ ---------- */
@@ -210,7 +244,12 @@ let roundState = null;
 function go(r) { route = r; location.hash = "#/" + r; render(); window.scrollTo(0, 0); }
 function render() {
   const me = Auth.current();
+  if (me) touchPresence();
   const bell = $("#bellBadge");
+  const cb = $("#chatBadge");
+  const on = onlineUsers().length;
+  cb.hidden = !me || on === 0; cb.textContent = on;
+  $("#chatBtn").style.display = me ? "" : "none";
   if (me) {
     const n = unreadCount(me.id);
     bell.hidden = n === 0; bell.textContent = n;
@@ -223,7 +262,7 @@ function render() {
   }
   const approved = Store.apps().filter(a => a.status === "approved");
   const remaining = me ? approved.filter(a => !hasCheckedToday(me.id, a.id)).length : 0;
-  $("#reminderBar").hidden = !me || approved.length === 0 || remaining === 0;
+  $("#reminderBar").hidden = !me || approved.length === 0 || remaining === 0 || route === "chat";
 
   const app = $("#app");
   if (!me) { app.innerHTML = viewAuth(); bindAuth(); return; }
@@ -287,7 +326,6 @@ function bindAuth() {
 /* ---------- الرئيسية ---------- */
 function viewHome(app, me) {
   const s = stats();
-  const cfg = window.GPT_CONFIG || {};
   app.innerHTML = `
   <div class="card big-counter" onclick="go('testers')" style="cursor:pointer">
     <div class="num">${s.testers}</div>
@@ -308,10 +346,22 @@ function viewHome(app, me) {
     <div class="row between"><h3>🟣 تصفح شاشة التبادل</h3><button class="btn primary" onclick="go('exchange')">تصفح</button></div>
     <p class="muted">اختبر تطبيقات المطورين ووثّق فحصك اليومي.</p>
   </div>
-  ${cfg.whatsappGroup ? `<div class="card"><h3>💬 مجموعة واتساب للمطورين</h3><p class="muted">للتنسيق وتبادل الملاحظات حول الاختبار.</p><a class="btn ghost" href="${esc(cfg.whatsappGroup)}" target="_blank" rel="noopener">فتح المجموعة</a></div>` : ""}
+  ${chatSectionHtml()}
+  <div class="card"><h3>📲 مجموعة واتساب للمختبرين</h3><p class="muted">للتنسيق وتبادل الملاحظات حول الاختبار.</p><a class="btn ghost" href="${esc(whatsappGroupUrl())}" target="_blank" rel="noopener">فتح مجموعة واتساب للمختبرين</a></div>
   <div class="card">
     <h3>🔔 تنبيهاتك</h3>
     <div id="homeNotifs">${notifList(me.id, 5)}</div>
+  </div>`;
+}
+function chatSectionHtml() {
+  const users = Store.users();
+  const online = users.filter(isOnline);
+  const first = users.slice(0, 5);
+  return `
+  <div class="card" onclick="go('chat')" style="cursor:pointer">
+    <div class="row between"><h3>💬 دردشة المطوّرين</h3><span class="chip">🟢 ${online.length} متصل الآن من ${users.length} عضو</span></div>
+    <div class="row" style="margin-top:8px">${first.map(u => `<span class="member-chip"><span class="dot ${isOnline(u) ? "on" : ""}"></span>${esc(u.name)}</span>`).join("") || `<span class="muted">لا أعضاء بعد.</span>`}</div>
+    <p class="muted small">اضغط لفتح الدردشة • أو اسحب لليسار</p>
   </div>`;
 }
 function notifList(userId, limit = 10) {
@@ -743,26 +793,31 @@ function sendInvite(appId) {
 /* ---------- الدردشة السريعة ---------- */
 function viewChat(app, me) {
   const msgs = Store.messages().filter(m => m.room === "general");
+  const users = Store.users();
+  const online = users.filter(isOnline);
   app.innerHTML = `
   <div class="card">
-    <h2>الدردشة السريعة</h2>
-    <p class="muted">محادثة نصية بين كل المسجلين لتبادل الإيميلات وملفات CSV ورفع الملفات — بلا مكالمات وبلا رسائل صوتية.</p>
+    <div class="row between"><h2>الدردشة السريعة</h2><span class="chip">🟢 ${online.length} متصل الآن</span></div>
+    <p class="muted">محادثة نصية بين كل المسجلين لتبادل الإيميلات وملفات CSV ورفع الملفات — بلا مكالمات وبلا رسائل صوتية. يمكنك إرفاق ملف (حتى 2 ميغا).</p>
+    <p class="muted small">اسحب لليمين للرجوع للرئيسية</p>
   </div>
-  <div class="card" id="chatBox">
+  <div class="card">
+    <h3>أعضاء الدردشة (${users.length})</h3>
+    ${users.map(u => `<div class="msg"><span class="dot ${isOnline(u) ? "on" : ""}"></span> <strong>${esc(u.name)}</strong> <span class="chip">${u.role === "owner" ? "المالك" : u.role === "moderator" ? "المشرفة" : "عضو"}</span><div class="meta">${lastSeenText(u)} • ${esc(countryName(u.country))}</div></div>`).join("") || "<p class='muted'>لا أعضاء بعد.</p>"}
+    <a class="btn ghost" href="${esc(whatsappGroupUrl())}" target="_blank" rel="noopener">📲 مجموعة واتساب للمختبرين</a>
+  </div>
+  <div class="chat-msgs" id="chatBox">
     ${msgs.length ? msgs.map(m => `
-    <div class="msg"><strong>${esc(m.senderName)}</strong> <span class="who">${fmtDT(m.createdAt)}</span>
+    <div class="bubble ${m.senderId === me.id ? "me" : "other"}"><div class="who">${esc(m.senderName)} • ${fmtDT(m.createdAt)}</div>
     <div>${esc(m.text)}</div>
     ${m.fileName ? `<div class="file">📎 <a href="${m.fileData}" download="${esc(m.fileName)}" data-allow-copy>${esc(m.fileName)}</a></div>` : ""}
     </div>`).join("") : "<p class='muted'>لا رسائل بعد — كن أول من يراسل.</p>"}
   </div>
-  <div class="card">
-    <form id="chatForm">
-      <div class="row">
-        <input name="text" placeholder="اكتب رسالتك..." style="flex:1" autocomplete="off">
-        <label class="btn ghost small" style="margin:0;cursor:pointer">📎 ملف<input type="file" id="chatFile" hidden></label>
-        <button class="btn primary">إرسال</button>
-      </div>
-      <p class="muted small">يمكنك إرفاق ملف (حتى 2 ميغا) أو مشاركة إيميلات. الملفات تُحفظ محلياً في نسخة PWA هذه.</p>
+  <div class="chat-composer">
+    <form id="chatForm" class="chat-composer-inner">
+      <input name="text" placeholder="اكتب رسالتك..." autocomplete="off">
+      <label class="btn ghost small" style="margin:0;cursor:pointer" title="إرفاق ملف حتى 2 ميغا">📎<input type="file" id="chatFile" hidden></label>
+      <button class="btn primary">إرسال ➤</button>
     </form>
   </div>`;
   $("#chatForm").onsubmit = e => {
@@ -783,6 +838,7 @@ function viewChat(app, me) {
       r.readAsDataURL(file);
     } else pushMsg();
   };
+  window.scrollTo(0, document.body.scrollHeight);
 }
 
 /* ---------- نجوم التبادل ---------- */
@@ -946,6 +1002,27 @@ function publishStats() {
   navigator.clipboard.writeText(text).then(() => toast("نُشرت الإحصائيات — نُسخت للمشاركة")).catch(() => toast(text));
 }
 
+/* ---------- التنقّل بالسحب: الرئيسية ← الدردشة ← الرئيسية ---------- */
+let swipeStartX = null, swipeStartY = null, swipeStartTarget = null;
+function bindSwipe() {
+  document.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    swipeStartX = t.clientX; swipeStartY = t.clientY; swipeStartTarget = e.target;
+  }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (swipeStartX == null) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - swipeStartX, dy = t.clientY - swipeStartY;
+    const target = swipeStartTarget;
+    swipeStartX = swipeStartY = swipeStartTarget = null;
+    if (Math.abs(dx) < 72 || Math.abs(dy) > 60) return;
+    if (target && target.closest && target.closest("input, textarea, select, [contenteditable], .modal, .modal-back, #drawer, .drawer, #drawerOverlay, dialog")) return;
+    if (route === "home" && dx < 0) go("chat");
+    else if (route === "chat" && dx > 0) go("home");
+  }, { passive: true });
+}
+
 /* ---------- التهيئة ---------- */
 function bindChrome() {
   $("#menuBtn").onclick = () => { $("#drawer").classList.add("open"); $("#drawerOverlay").hidden = false; };
@@ -953,6 +1030,7 @@ function bindChrome() {
   $$("#drawer [data-nav]").forEach(b => b.onclick = () => { closeDrawer(); go(b.dataset.nav); });
   $("#logoutBtn").onclick = () => { Auth.logout(); closeDrawer(); render(); };
   $("#bellBtn").onclick = openNotifs;
+  $("#chatBtn").onclick = () => go("chat");
   $("#refreshBtn").onclick = () => render();
   $("#checkNowBtn").onclick = () => startRound();
   $("#themeSelect").onchange = e => { document.documentElement.dataset.theme = e.target.value; LS.write("theme", e.target.value); };
@@ -987,6 +1065,7 @@ window.sendGuidance = sendGuidance; window.markNotifsRead = markNotifsRead;
 (async function init() {
   await provisionAdmins();
   bindChrome();
+  bindSwipe();
   const r = location.hash.replace("#/", "") || "home";
   route = r;
   render();
