@@ -199,14 +199,20 @@ function touchPresence() {
 }
 
 /* ---------- حماية من النسخ ---------- */
+/* الحقول مستثناة دائماً: اللصق داخل الحقول مسموح (الضغط المطوّل وCtrl+V)،
+   والحماية تمنع نسخ المحتوى فقط، لا إدخال البيانات. */
+const inField = t => t && t.closest && t.closest("input,textarea,select,[contenteditable]");
 document.addEventListener("contextmenu", e => {
+  if (inField(e.target)) return;
   if (!e.target.closest("[data-allow-copy]")) e.preventDefault();
 });
 document.addEventListener("copy", e => {
+  if (inField(e.target)) return;
   if (!e.target.closest("[data-allow-copy]") && !window.getSelection().toString().length) return;
   if (!e.target.closest("[data-allow-copy]")) e.preventDefault();
 });
 document.addEventListener("keydown", e => {
+  if (inField(e.target)) return;
   if ((e.ctrlKey || e.metaKey) && ["c", "x", "a", "p", "s", "u"].includes(e.key.toLowerCase())) {
     if (!e.target.closest("[data-allow-copy]")) e.preventDefault();
   }
