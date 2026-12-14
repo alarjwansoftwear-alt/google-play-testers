@@ -802,15 +802,10 @@ function viewChat(app, me) {
   const users = Store.users();
   const online = users.filter(isOnline);
   app.innerHTML = `
-  <div class="card">
-    <div class="row between"><h2>الدردشة السريعة</h2><span class="chip">🟢 ${online.length} متصل الآن</span></div>
-    <p class="muted">محادثة نصية بين كل المسجلين لتبادل الإيميلات وملفات CSV ورفع الملفات — بلا مكالمات وبلا رسائل صوتية. يمكنك إرفاق ملف (حتى 2 ميغا).</p>
-    <p class="muted small">اسحب لليمين للرجوع للرئيسية</p>
-  </div>
-  <div class="card">
-    <h3>أعضاء الدردشة (${users.length})</h3>
-    ${users.map(u => `<div class="msg"><span class="dot ${isOnline(u) ? "on" : ""}"></span> <strong>${esc(u.name)}</strong> <span class="chip">${u.role === "owner" ? "المالك" : u.role === "moderator" ? "المشرفة" : "عضو"}</span><div class="meta">${lastSeenText(u)} • ${esc(countryName(u.country))}</div></div>`).join("") || "<p class='muted'>لا أعضاء بعد.</p>"}
-    <a class="btn ghost" href="${esc(whatsappGroupUrl())}" target="_blank" rel="noopener">📲 مجموعة واتساب للمختبرين</a>
+  <div class="chat-head">
+    <button class="btn ghost small" onclick="go('home')">‹ الرئيسية</button>
+    <div class="chat-title"><strong>دردشة المطوّرين</strong><span class="muted small">🟢 ${online.length} متصل الآن من ${users.length} عضو</span></div>
+    <button class="btn ghost small" id="chatInfoBtn">الأعضاء ⓘ</button>
   </div>
   <div class="chat-msgs" id="chatBox">
     ${msgs.length ? msgs.map(m => `
@@ -844,6 +839,11 @@ function viewChat(app, me) {
       r.readAsDataURL(file);
     } else pushMsg();
   };
+  $("#chatInfoBtn").onclick = () => openModal(`
+  <h2>أعضاء الدردشة (${users.length})</h2>
+  <p class="muted">محادثة نصية بين كل المسجلين لتبادل الإيميلات وملفات CSV ورفع الملفات — بلا مكالمات وبلا رسائل صوتية. يمكنك إرفاق ملف (حتى 2 ميغا).</p>
+  ${users.map(u => `<div class="msg"><span class="dot ${isOnline(u) ? "on" : ""}"></span> <strong>${esc(u.name)}</strong> <span class="chip">${u.role === "owner" ? "المالك" : u.role === "moderator" ? "المشرفة" : "عضو"}</span><div class="meta">${lastSeenText(u)} • ${esc(countryName(u.country))}</div></div>`).join("") || "<p class='muted'>لا أعضاء بعد.</p>"}
+  <a class="btn ghost" href="${esc(whatsappGroupUrl())}" target="_blank" rel="noopener">📲 مجموعة واتساب للمختبرين</a>`);
   window.scrollTo(0, document.body.scrollHeight);
 }
 
